@@ -1,0 +1,56 @@
+# ═══════════════════════════════════════════════════════
+# Social Autopost — Docker Compose
+# ═══════════════════════════════════════════════════════
+
+version: "3.8"
+
+services:
+  # Next.js Web App
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+    ports:
+      - "3000:3000"
+    env_file: .env
+    environment:
+      - NODE_ENV=production
+      - ENGINE_URL=http://engine:8001
+    depends_on:
+      - engine
+    restart: unless-stopped
+
+  # Python Camoufox Engine
+  engine:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.engine
+    ports:
+      - "8001:8001"
+    env_file: .env
+    volumes:
+      - browser-profiles:/app/profiles
+    restart: unless-stopped
+
+  # Ollama (Local AI — Optional)
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    restart: unless-stopped
+    profiles:
+      - with-ollama
+    # Uncomment for GPU support:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+volumes:
+  browser-profiles:
+  ollama-models:

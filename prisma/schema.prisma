@@ -1,0 +1,226 @@
+// Social Autopost — Database Schema
+// Using Prisma with Supabase Postgres
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Users (linked to Clerk) ──
+model User {
+  id            String    @id @default(cuid())
+  clerkId       String    @unique
+  email         String    @unique
+  name          String?
+  imageUrl      String?
+  plan          Plan      @default(FREE)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  accounts      Account[]
+  posts         Post[]
+  engagements   Engagement[]
+  aiUsage       AIUsage[]
+  settings      UserSettings?
+
+  @@index([clerkId])
+  @@index([email])
+}
+
+enum Plan {
+  FREE
+  STARTER
+  PRO
+  AGENCY
+}
+
+// ── Connected Social Accounts ──
+model Account {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  platform      Platform
+  username      String
+  displayName   String?
+  profileUrl    String?
+  profileImage  String?
+
+  // Encrypted session cookies (AES-256)
+  encryptedCookies String?  @db.Text
+  cookieExpiresAt  DateTime?
+
+  // Account stats (cached)
+  followers     Int       @default(0)
+  following     Int       @default(0)
+
+  // Status
+  isActive      Boolean   @default(true)
+  lastUsedAt    DateTime?
+  errorMessage  String?
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  posts         Post[]
+  engagements   Engagement[]
+
+  @@unique([userId, platform, username])
+  @@index([userId])
+  @@index([platform])
+}
+
+enum Platform {
+  X
+  INSTAGRAM
+  FACEBOOK
+  LINKEDIN
+  YOUTUBE
+}
+
+// ── Posts (content + scheduling) ──
+model Post {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  accountId     String
+  account       Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  // Content
+  content       String    @db.Text
+  mediaUrls     String[]  // Array of media URLs
+  hashtags      String[]
+
+  // Scheduling
+  scheduledAt   DateTime?
+  publishedAt   DateTime?
+  status        PostStatus @default(DRAFT)
+
+  // Platform-specific
+  platform      Platform
+  platformPostId String?  // ID on the platform after posting
+
+  // AI metadata
+  aiModel       String?   // Which AI model generated this
+  aiPrompt      String?   // Original prompt used
+  tone          String?   // professional, casual, witty, etc.
+
+  // Error handling
+  retryCount    Int       @default(0)
+  errorMessage  String?
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([scheduledAt])
+  @@index([platform])
+}
+
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+  CANCELLED
+}
+
+// ── Growth Engagements (auto-like, follow, comment) ──
+model Engagement {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  accountId     String
+  account       Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  type          EngagementType
+  targetUrl     String?   // URL of target post/profile
+  targetUser    String?   // Target username
+  content       String?   // Comment text (if type = COMMENT)
+  hashtag       String?   // Hashtag targeted
+
+  status        EngagementStatus @default(PENDING)
+  executedAt    DateTime?
+  errorMessage  String?
+
+  createdAt     DateTime  @default(now())
+
+  @@index([userId])
+  @@index([status])
+  @@index([type])
+}
+
+enum EngagementType {
+  LIKE
+  COMMENT
+  FOLLOW
+  UNFOLLOW
+  REPLY
+  DM
+}
+
+enum EngagementStatus {
+  PENDING
+  EXECUTING
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+// ── AI Usage Tracking ──
+model AIUsage {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  provider      String    // openai, anthropic, google, groq, ollama
+  model         String    // gpt-4o-mini, claude-3-haiku, etc.
+  task          String    // post, comment, reply, hashtag
+
+  inputTokens   Int       @default(0)
+  outputTokens  Int       @default(0)
+  cost          Float     @default(0)  // Estimated cost in USD
+
+  createdAt     DateTime  @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// ── User Settings ──
+model UserSettings {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // AI preferences
+  preferredAIProvider String @default("openai")
+  preferredAIModel    String @default("gpt-4o-mini")
+  ollamaUrl           String @default("http://localhost:11434")
+  ollamaModel         String @default("llama3.1:8b")
+
+  // Scheduling preferences
+  timezone            String @default("UTC")
+  activeHoursStart    Int    @default(8)   // 8 AM
+  activeHoursEnd      Int    @default(22)  // 10 PM
+
+  // Growth settings
+  growthEnabled       Boolean @default(false)
+  dailyLikeLimit      Int     @default(50)
+  dailyCommentLimit   Int     @default(10)
+  dailyFollowLimit    Int     @default(20)
+  engagementDelay     Int     @default(120) // seconds between actions
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}

@@ -1,0 +1,35 @@
+# ═══════════════════════════════════════════════════════
+# Dockerfile — Python Camoufox Engine
+# ═══════════════════════════════════════════════════════
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies for Firefox/Camoufox
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    wget \
+    curl \
+    xvfb \
+    libgtk-3-0 \
+    libdbus-glib-1-2 \
+    libxt6 \
+    fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python dependencies
+COPY engine/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Fetch Camoufox browser
+RUN python -m camoufox fetch
+
+# Copy engine code
+COPY engine/ .
+
+# Create profiles directory
+RUN mkdir -p /app/profiles
+
+EXPOSE 8001
+
+CMD ["python", "main.py"]
